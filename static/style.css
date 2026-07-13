@@ -207,6 +207,83 @@ header .sub {
 /* ---------------------------------------------------------------- table */
 main { padding: 0 32px 70px; }
 
+.table-toolbar {
+  display: flex;
+  gap: 14px;
+  margin-bottom: 10px;
+  padding-left: 2px;
+}
+.linkbtn {
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 4px 2px;
+  transition: color .12s;
+}
+.linkbtn:hover { color: var(--ink); }
+
+/* collapse caret */
+.caret-cell { width: 30px; padding-right: 0 !important; text-align: center; }
+.iconbtn.caret { font-size: 12px; color: var(--muted); }
+.sum-row.open .iconbtn.caret { color: var(--accent); }
+.sum-row { cursor: pointer; }
+.sum-row.open { background: var(--surface-2); }
+.sum-row.open td { border-bottom-color: transparent; }
+
+/* red "N issues" badge in the reliability column */
+.issue-badge {
+  margin-top: 6px;
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--flag-ink);
+  background: var(--flag-bg);
+  border: 1px solid rgba(248, 113, 113, .3);
+  border-radius: 999px;
+  padding: 2px 8px;
+  cursor: help;
+}
+
+/* one-line history summary in the last column */
+.hist-sum {
+  font-size: 12px;
+  color: var(--muted);
+  max-width: 260px;
+  cursor: help;
+}
+.hist-sum.hist-issue { color: var(--flag-ink); font-weight: 600; }
+
+/* expanded detail row */
+.detail-row td { background: var(--surface-2); padding-top: 4px; }
+.detail {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px 26px;
+  padding: 6px 2px 4px;
+}
+.dfield { font-size: 12.5px; }
+.dlabel {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: var(--faint);
+  font-weight: 700;
+  margin-bottom: 3px;
+}
+.detail-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+.detail-actions .iconbtn { font-size: 15px; padding: 4px 6px; }
+
 .tablecard {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -245,6 +322,20 @@ tbody tr:last-child td { border-bottom: none; }
 .car-name { font-weight: 600; color: var(--ink); }
 .car-trim { color: var(--muted); font-size: 12px; margin-top: 1px; }
 .muted { color: var(--muted); }
+
+.reg-plate {
+  display: inline-block;
+  margin-top: 5px;
+  padding: 1px 7px;
+  background: #f6d80a;
+  color: #111;
+  font-weight: 700;
+  border-radius: 3px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  letter-spacing: .5px;
+  border: 1px solid #c9a900;
+  cursor: help;
+}
 
 .watch, .flags { margin: 0; padding-left: 16px; }
 .watch li { margin-bottom: 4px; color: var(--ink); }
@@ -293,6 +384,44 @@ select.priority.Skip { color: var(--skip); border-color: rgba(248, 113, 113, .4)
   cursor: help;
 }
 
+/* reliability score badge */
+.rel-cell { min-width: 96px; }
+.relscore {
+  display: inline-block;
+  font-size: 17px;
+  font-weight: 800;
+  line-height: 1;
+  padding: 5px 9px;
+  border: 1.5px solid;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, .03);
+  cursor: help;
+}
+.relscore .rel-out { font-size: 10px; font-weight: 600; opacity: .65; margin-left: 1px; }
+.rel-note {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted);
+  cursor: help;
+  max-width: 150px;
+}
+
+.facts-flag {
+  margin-top: 6px;
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  color: var(--accent);
+  background: rgba(124, 131, 255, .12);
+  border: 1px solid rgba(124, 131, 255, .35);
+  border-radius: 999px;
+  padding: 2px 8px;
+  cursor: help;
+  white-space: pre-line;
+}
+
 a.link { color: var(--accent); text-decoration: none; font-size: 12px; font-weight: 500; }
 a.link:hover { text-decoration: underline; }
 
@@ -339,7 +468,8 @@ a.link:hover { text-decoration: underline; }
 
 .notes {
   width: 100%;
-  margin-top: 8px;
+  max-width: 520px;
+  margin-top: 12px;
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface-2);
@@ -356,8 +486,11 @@ a.link:hover { text-decoration: underline; }
 /* ----------------------------------------------- read-only shared snapshot view */
 body.shared .addbar,
 body.shared #banner,
-body.shared .row-actions .iconbtn,
+body.shared .table-toolbar,
+body.shared .detail-actions,
 body.shared .map-note .warn { display: none; }
+/* keep the expand/collapse caret usable in a shared snapshot */
+body.shared .caret-cell .iconbtn { display: inline; }
 /* priority becomes a static label; notes show only if written, read-only */
 body.shared select.priority { pointer-events: none; appearance: none; padding-right: 12px; }
 body.shared .notes {

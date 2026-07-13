@@ -22,18 +22,20 @@ FIELDS = [
     "dealer_rating", "dealer_address", "dealer_postcode", "warranty",
     "android_auto", "sat_nav",
     "watch_out", "criteria_flags", "fit_summary", "priority",
+    "reliability_score", "reliability_summary",
 ]
 
 PROMPT_TEMPLATE = """You are helping evaluate a single used car for a UK buyer. The buyer's \
 criteria are at the end of this message.
 
 Do the following:
-1. Use the WebFetch tool on this Autotrader listing URL and extract the listing facts:
+1. Use the WebFetch tool on this used-car listing URL (it may be Autotrader, AA Cars, heycar, \
+cinch, Motors, Motorpoint or a dealer's own site) and extract the listing facts:
    {url}
 2. Use the WebSearch tool (1-2 searches) on the exact "<year> <make> <model> <engine>" to find \
 the common reliability problems / things to watch out for on this specific car and engine.
 3. Compare the car against the buyer's criteria below and note any violations.
-{relax}
+{known}{history}{relax}
 Then output ONLY a single JSON object (no markdown, no code fences, no commentary before or \
 after) with EXACTLY these keys:
 - "make", "model", "trim", "year", "mileage", "price", "fuel", "transmission", "engine", \
@@ -43,9 +45,9 @@ strings (use "" or "Unknown" if not found; keep price/mileage as shown e.g. "£8
 anywhere on the listing (check the "Meet the seller" / "Get directions" / location section), \
 else "".
 - "dealer_postcode": string — the dealer's UK postcode (e.g. "NN8 4LG"). This is used to place \
-the dealer on a map, so it matters: if the Autotrader listing does not clearly show it, do ONE \
-extra WebSearch for the dealer's name + town to find their postcode. Use "" only if you truly \
-cannot find it.
+the dealer on a map, so it matters: if the listing does not clearly show it, do ONE extra \
+WebSearch for the dealer's name + town to find their postcode. Use "" only if you truly cannot \
+find it.
 - "android_auto": string, one of "Yes", "No", or "Unknown".
 - "sat_nav": string, one of "Yes", "No", or "Unknown" (built-in navigation).
 - "watch_out": array of short strings — reliability items to check for this car/engine.
@@ -53,10 +55,73 @@ cannot find it.
 no-diesel rule" or "62,000 miles exceeds 60k cap". Empty array if it meets all hard criteria.
 - "fit_summary": one sentence verdict on how well this car fits the buyer.
 - "priority": one of "High", "Medium", "Low", "Skip" (follow the priority guidance in the criteria).
+- "reliability_score": an INTEGER 1-10 rating this specific car's engine + overall mechanical \
+reliability (10 = exceptionally reliable / bulletproof engine family with no major known issues; \
+1 = engine/drivetrain with serious, common, expensive failures). Weigh the engine family's \
+known weaknesses, the specific "watch_out" items you found, the mileage, and how the buyer's \
+mostly-motorway/highway usage (sustained high speed, higher annual mileage; little short-trip/\
+cold-start stress) affects it. Be discriminating - do NOT give everything 7-8.
+- "reliability_summary": one short sentence justifying the reliability_score (the key engine/\
+drivetrain risk or strength).
 
 --- BUYER CRITERIA ---
 {criteria}
 """
+
+
+def _clamp_score(val):
+    """Coerce a reliability score to an int in 1..10, or "" if absent/unparseable."""
+    try:
+        n = int(round(float(val)))
+    except (TypeError, ValueError):
+        return ""
+    return max(1, min(10, n)) if n else ""
+
+
+def _history_note(history):
+    """Build the authoritative vehicle-history block for the prompt, or "" if no usable data."""
+    if not isinstance(history, dict) or history.get("error"):
+        return ""
+    lines = []
+    spec = " ".join(str(history.get(k) or "") for k in
+                     ("year", "colour", "make", "model", "fuel", "engine")).split()
+    if spec:
+        lines.append("- Official record: " + " ".join(spec))
+    if history.get("tax_status"):
+        lines.append("- Road tax: " + str(history["tax_status"]) +
+                     ((" (" + str(history["tax_date"]) + ")") if history.get("tax_date") else ""))
+    if history.get("mot_status") or history.get("mot_expiry"):
+        lines.append("- MOT: " + " ".join(x for x in [
+            str(history.get("mot_status") or ""),
+            ("expires " + str(history["mot_expiry"])) if history.get("mot_expiry") else "",
+        ] if x))
+    mh = history.get("mileage_history") or []
+    if mh:
+        recs = "; ".join((str(m.get("date", "")) + ": " + str(m.get("mileage", "")))
+                         for m in mh if isinstance(m, dict))
+        lines.append("- Recorded mileage over time: " + recs)
+        if history.get("mileage_consistent") is False:
+            lines.append("  => mileages are NOT consistently rising: POSSIBLE CLOCKING / mileage "
+                         "discrepancy - treat as a serious concern.")
+        elif history.get("mileage_consistent") is True:
+            lines.append("  => mileages rise consistently (no sign of clocking) - mileage looks genuine.")
+    for f in (history.get("flags") or []):
+        lines.append("- Note: " + str(f))
+    if not history.get("mot_history_available"):
+        lines.append("- (Full per-test MOT advisory history was not available on this check.)")
+    if not lines:
+        return ""
+    return (
+        "\nVEHICLE-HISTORY DATA from an official-data vehicle check - treat this as AUTHORITATIVE "
+        "(it overrides the advert where they conflict) and factor it into the decision:\n" +
+        "\n".join(lines) +
+        "\nApply it: cross-check the advert's mileage and spec against this and RAISE a "
+        "\"criteria_flags\" entry for any mileage discrepancy/clocking or misdescription; treat "
+        "genuine consistent mileage as a positive and clocking as a serious negative; note "
+        "expired tax / SORN / a soon-expiring MOT as minor cost or negotiation points (not "
+        "dealbreakers); and reflect all of this in \"criteria_flags\", \"watch_out\", "
+        "\"fit_summary\", \"priority\" and \"reliability_score\".\n"
+    )
 
 
 def _read_criteria():
@@ -100,13 +165,28 @@ def _extract_json_object(text):
     return None
 
 
-def analyze_url(url, relaxed=None):
+def analyze_url(url, relaxed=None, known_facts="", history=None):
     """Run the Claude CLI on the URL and return a result dict.
 
     If `relaxed` is a non-empty list of criteria-flag strings, Claude is told to treat
     those specific hard criteria as soft trade-offs (not dealbreakers) when scoring
     priority, and the result is tagged relaxed=True.
+
+    If `known_facts` is a non-empty string, those are facts the buyer has personally
+    verified (e.g. by phoning the dealer); Claude treats them as authoritative, overriding
+    or filling in the listing, and re-judges flags/fit/scores accordingly.
     """
+    known_note = ""
+    known_facts = str(known_facts or "").strip()
+    if known_facts:
+        known_note = (
+            "\nBUYER-CONFIRMED FACTS - the buyer has personally verified the following directly "
+            "(e.g. by phoning the dealer or inspecting the car). Treat these as AUTHORITATIVE and "
+            "TRUE: they OVERRIDE anything on the listing and fill in anything the listing leaves "
+            "blank or marks Unknown. Reflect them in the extracted fields, RE-JUDGE "
+            "\"criteria_flags\" (drop any flag that a confirmed fact now satisfies), and update "
+            "\"fit_summary\", \"priority\" and \"reliability_score\" accordingly:\n" + known_facts + "\n"
+        )
     relaxed = [str(f) for f in (relaxed or []) if str(f).strip()]
     relax_note = ""
     if relaxed:
@@ -119,7 +199,10 @@ def analyze_url(url, relaxed=None):
             "but judge \"priority\" and \"fit_summary\" as if these were acceptable trade-offs, "
             "and note in fit_summary that they were relaxed.\n"
         )
-    prompt = PROMPT_TEMPLATE.format(url=url, criteria=_read_criteria(), relax=relax_note)
+    prompt = PROMPT_TEMPLATE.format(
+        url=url, criteria=_read_criteria(), relax=relax_note, known=known_note,
+        history=_history_note(history),
+    )
     cmd = [
         "claude", "-p", prompt,
         "--output-format", "json",
@@ -181,6 +264,7 @@ def analyze_url(url, relaxed=None):
 
     if result.get("priority") not in ("High", "Medium", "Low", "Skip"):
         result["priority"] = "Medium"
+    result["reliability_score"] = _clamp_score(result.get("reliability_score"))
     # Tag whether this evaluation relaxed any criteria (clears on a normal re-analyze).
     result["relaxed"] = bool(relaxed)
     result["relaxed_flags"] = relaxed

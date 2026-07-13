@@ -17,14 +17,19 @@
   <div id="banner" class="banner" style="display:none"></div>
   <header>
     <h1>AutoShortlist</h1>
-    <p class="sub">Paste an Autotrader car link — your local Claude fetches the spec, researches
-      the engine, checks it against your criteria, and drops the seller on the map.</p>
+    <p class="sub">Paste a car link from Autotrader, AA Cars, heycar, cinch, Motors, Motorpoint or
+      a Zuto share link — your local Claude fetches the spec, researches the engine, checks it
+      against your criteria, and drops the seller on the map. Cars from a pre-vetted source (and
+      anything on Zuto) are marked finance-fundable automatically.</p>
   </header>
 
   <section class="addbar">
-    <input id="url" type="url" placeholder="https://www.autotrader.co.uk/car-details/..." />
+    <input id="url" type="url" placeholder="Paste a listing link — Autotrader / AA Cars / heycar / cinch / Motors / Motorpoint / Zuto" />
     <button id="add">Add car</button>
     <button id="export" class="ghost" title="Download the shortlist as an Excel file">⬇ Export Excel</button>
+    <button id="score-rel" class="ghost" title="Rate every car for engine + mechanical reliability (one Claude call) and rank the list by it">★ Score reliability</button>
+    <button id="check-dealers" class="ghost" title="Research every dealer's reputation and whether a finance broker (Zuto / CarFinance247) is likely to fund a purchase from them — this is the primary ranking">🏦 Check dealers</button>
+    <button id="history-all" class="ghost" title="Read the plate + Total Car Check history (MOT/tax/mileage) for every car that doesn't have it yet, and re-score each with that info">🧾 History (all)</button>
     <button id="share" class="ghost" title="Download a standalone HTML file you can send to anyone — no Claude or install needed">🔗 Share (HTML)</button>
     <span id="msg" class="msg"></span>
   </section>
@@ -41,21 +46,22 @@
   </section>
 
   <main>
+    <div class="table-toolbar">
+      <button id="expand-all" class="linkbtn">⊕ Expand all</button>
+      <button id="collapse-all" class="linkbtn">⊖ Collapse all</button>
+    </div>
     <div class="tablecard">
       <table id="table">
         <thead>
           <tr>
+            <th></th>
+            <th data-sort="finance">Finance / dealer</th>
+            <th data-sort="reliability">Reliability</th>
             <th data-sort="priority">Priority</th>
             <th>Car</th>
-            <th>Year</th>
-            <th>Mileage</th>
-            <th>Engine</th>
+            <th>Year · miles</th>
             <th>Price</th>
-            <th>Dealer</th>
-            <th>Nav</th>
-            <th>Watch out for</th>
-            <th>Fit / flags</th>
-            <th></th>
+            <th>History</th>
           </tr>
         </thead>
         <tbody id="rows"></tbody>

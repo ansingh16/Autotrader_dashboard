@@ -11,6 +11,8 @@ from xml.sax.saxutils import escape
 
 # (header, key) in column order. List-valued keys are joined with "; ".
 COLUMNS = [
+    ("Reliability (/10)", "reliability_score"),
+    ("Reliability notes", "reliability_summary"),
     ("Priority", "priority"),
     ("Make", "make"),
     ("Model", "model"),
